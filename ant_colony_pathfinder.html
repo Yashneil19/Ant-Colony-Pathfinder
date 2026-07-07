@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Colony — Ant Colony Optimization Pathfinder</title>
+<style>
+  :root{
+    --soil-950:#121009;
+    --soil-900:#1c1812;
+    --soil-800:#2a241b;
+    --soil-700:#3a3226;
+    --parchment:#e8dfc9;
+    --parchment-dim:#a99f87;
+    --amber:#e8a33d;
+    --amber-dim:#b5822f;
+    --nest-red:#c1443c;
+    --leaf:#7ea86b;
+    --leaf-dim:#4f6b45;
+    --wall:#0b0a07;
+    --mono: 'JetBrains Mono', 'SF Mono', Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+  }
+  *{box-sizing:border-box;}
+  html,body{
+    margin:0; height:100%; background:var(--soil-950); color:var(--parchment);
+    font-family:var(--sans);
+    overflow:hidden;
+  }
+  #app{
+    display:grid;
+    grid-template-columns: 300px 1fr;
+    height:100%;
+  }
+  /* ---------- Sidebar ---------- */
+  #sidebar{
+    background:var(--soil-900);
+    border-right:1px solid var(--soil-700);
+    padding:20px;
+    overflow-y:auto;
+    display:flex; flex-direction:column; gap:18px;
+  }
+  .brand{
+    display:flex; flex-direction:column; gap:2px; margin-bottom:4px;
+  }
+  .brand .eyebrow{
+    font-family:var(--mono); font-size:10px; letter-spacing:.18em;
+    color:var(--amber); text-transform:uppercase;
+  }
+  .brand h1{
+    font-size:19px; margin:0; font-weight:600; letter-spacing:-0.01em;
+  }
+  .brand .sub{ font-size:12px; color:var(--parchment-dim); line-height:1.5; }
+
+  .panel{
+    background:var(--soil-800);
+    border:1px solid var(--soil-700);
+    border-radius:10px;
+    padding:14px 14px 16px;
+  }
+  .panel h2{
+    font-family:var(--mono); font-size:10.5px; letter-spacing:.14em;
+    text-transform:uppercase; color:var(--parchment-dim);
+    margin:0 0 12px 0;
+  }
+  .row{ display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px;}
+  .row:last-child{ margin-bottom:0; }
+  .row label{ font-size:12.5px; color:var(--parchment); }
+  .row .val{ font-family:var(--mono); font-size:11.5px; color:var(--amber); min-width:32px; text-align:right;}
+  input[type=range]{
+    -webkit-appearance:none; width:100%; height:3px; background:var(--soil-700); border-radius:2px; outline:none;
+  }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none; width:13px; height:13px; border-radius:50%;
+    background:var(--amber); cursor:pointer; border:2px solid var(--soil-950);
+  }
+  .slider-wrap{ display:flex; flex-direction:column; gap:6px; margin-bottom:12px; }
+  .slider-wrap:last-child{ margin-bottom:0; }
+
+  .btn-grid{ display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  button{
+    font-family:var(--sans); font-size:12.5px; font-weight:600;
+    padding:9px 10px; border-radius:7px; border:1px solid var(--soil-700);
+    background:var(--soil-700); color:var(--parchment); cursor:pointer;
+    transition:background .15s, transform .05s;
+  }
+  button:hover{ background:#463c2c; }
+  button:active{ transform:scale(0.97); }
+  button.primary{ background:var(--amber); color:var(--soil-950); border-color:var(--amber); grid-column:1/-1; }
+  button.primary:hover{ background:#f0b25b; }
+  button.ghost{ background:transparent; }
+  button.active-mode{ outline:2px solid var(--amber); }
+
+  #legend{ display:flex; flex-direction:column; gap:8px; font-size:12px; }
+  .legend-item{ display:flex; align-items:center; gap:8px; color:var(--parchment-dim); }
+  .swatch{ width:12px; height:12px; border-radius:3px; flex-shrink:0; }
+
+  #stats .stat-row{ display:flex; justify-content:space-between; font-family:var(--mono); font-size:12px; padding:3px 0; }
+  #stats .stat-row span:first-child{ color:var(--parchment-dim); }
+  #stats .stat-row span:last-child{ color:var(--parchment); }
+
+  .footnote{ font-size:11px; color:var(--parchment-dim); line-height:1.6; }
+
+  /* ---------- Canvas area ---------- */
+  #stage{
+    position:relative;
+    display:flex; align-items:center; justify-content:center;
+    background:
+      radial-gradient(circle at 50% 30%, #1a160f 0%, var(--soil-950) 70%);
+    overflow:hidden;
+  }
+  canvas{ image-rendering:pixelated; border-radius:4px; }
+  #hint{
+    position:absolute; top:16px; left:50%; transform:translateX(-50%);
+    font-family:var(--mono); font-size:11px; color:var(--parchment-dim);
+    background:rgba(28,24,18,.85); border:1px solid var(--soil-700);
+    padding:6px 12px; border-radius:20px; pointer-events:none;
+    letter-spacing:.02em;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="sidebar">
+    <div class="brand">
+      <div class="eyebrow">Field Study No. 4</div>
+      <h1>Colony</h1>
+      <div class="sub">An ant colony optimization pathfinder. No ant knows the way — the swarm finds it anyway.</div>
+    </div>
+
+    <div class="panel">
+      <h2>Terrain</h2>
+      <div class="btn-grid">
+        <button id="modeWall" class="active-mode">Draw Wall</button>
+        <button id="modeErase">Erase</button>
+        <button id="modeNest">Place Nest</button>
+        <button id="modeFood">Place Food</button>
+      </div>
+      <div class="btn-grid" style="margin-top:8px;">
+        <button id="randomize">Random Terrain</button>
+        <button id="clearWalls">Clear Terrain</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Colony Parameters</h2>
+      <div class="slider-wrap">
+        <div class="row"><label>Ants per generation</label><span class="val" id="antCountVal">40</span></div>
+        <input type="range" id="antCount" min="5" max="150" value="40">
+      </div>
+      <div class="slider-wrap">
+        <div class="row"><label>Evaporation rate</label><span class="val" id="evapVal">0.04</span></div>
+        <input type="range" id="evap" min="1" max="30" value="4">
+      </div>
+      <div class="slider-wrap">
+        <div class="row"><label>Pheromone weight (α)</label><span class="val" id="alphaVal">1.0</span></div>
+        <input type="range" id="alpha" min="0" max="40" value="10">
+      </div>
+      <div class="slider-wrap">
+        <div class="row"><label>Distance weight (β)</label><span class="val" id="betaVal">3.0</span></div>
+        <input type="range" id="beta" min="0" max="60" value="30">
+      </div>
+      <div class="slider-wrap" style="margin-bottom:0;">
+        <div class="row"><label>Simulation speed</label><span class="val" id="speedVal">6</span></div>
+        <input type="range" id="speed" min="1" max="30" value="6">
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="btn-grid">
+        <button id="playPause" class="primary">▶ Start Colony</button>
+        <button id="resetSim">Reset Pheromones</button>
+        <button id="compareAstar">Compare vs A★</button>
+        <button id="clearCompare">Clear Comparison</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Field Notes</h2>
+      <div id="stats">
+        <div class="stat-row"><span>Generation</span><span id="statGen">0</span></div>
+        <div class="stat-row"><span>Ants home this gen</span><span id="statHome">0 / 0</span></div>
+        <div class="stat-row"><span>Best trail (this run)</span><span id="statBest">—</span></div>
+        <div class="stat-row"><span>A★ shortest path</span><span id="statAstar">—</span></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Legend</h2>
+      <div id="legend">
+        <div class="legend-item"><div class="swatch" style="background:var(--nest-red)"></div>Nest (start)</div>
+        <div class="legend-item"><div class="swatch" style="background:var(--leaf)"></div>Food (goal)</div>
+        <div class="legend-item"><div class="swatch" style="background:var(--wall)"></div>Obstacle</div>
+        <div class="legend-item"><div class="swatch" style="background:var(--amber)"></div>Pheromone trail</div>
+      </div>
+    </div>
+
+    <div class="footnote">Drag on the grid to draw or erase walls. Each ant wanders using a roulette-wheel choice weighted by pheromone strength and distance to food — no ant sees the whole board.</div>
+  </div>
+
+  <div id="stage">
+    <div id="hint">drag to draw walls · click a mode above to change tool</div>
+    <canvas id="grid"></canvas>
+  </div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  // ---------------- Grid setup ----------------
+  const COLS = 55, ROWS = 34;
+  let CELL = 20;
+  const canvas = document.getElementById('grid');
+  const ctx = canvas.getContext('2d');
+
+  function fitCanvas(){
+    const stage = document.getElementById('stage');
+    const availW = stage.clientWidth - 40;
+    const availH = stage.clientHeight - 40;
+    CELL = Math.max(8, Math.floor(Math.min(availW / COLS, availH / ROWS)));
+    canvas.width = COLS * CELL;
+    canvas.height = ROWS * CELL;
+    draw();
+  }
+
+  // cell types
+  const EMPTY = 0, WALL = 1;
+  let grid = new Uint8Array(COLS * ROWS); // walls
+  let pher = new Float64Array(COLS * ROWS);
+  const PHER_MIN = 0.02, PHER_INIT = 0.15;
+
+  let nest = { x: 4, y: Math.floor(ROWS/2) };
+  let food = { x: COLS - 5, y: Math.floor(ROWS/2) };
+
+  function idx(x,y){ return y*COLS + x; }
+  function inBounds(x,y){ return x>=0 && y>=0 && x<COLS && y<ROWS; }
+  function isWall(x,y){ return grid[idx(x,y)] === WALL; }
+
+  function resetPheromones(){
+    pher.fill(PHER_INIT);
+  }
+  resetPheromones();
+
+  // ---------------- Maze / terrain tools ----------------
+  let mode = 'wall'; // wall | erase | nest | food
+  const modeButtons = {
+    wall: document.getElementById('modeWall'),
+    erase: document.getElementById('modeErase'),
+    nest: document.getElementById('modeNest'),
+    food: document.getElementById('modeFood'),
+  };
+  function setMode(m){
+    mode = m;
+    Object.entries(modeButtons).forEach(([k,btn]) => btn.classList.toggle('active-mode', k===m));
+  }
+  Object.entries(modeButtons).forEach(([k,btn]) => btn.addEventListener('click', () => setMode(k)));
+
+  function randomTerrain(){
+    grid.fill(EMPTY);
+    for(let y=0;y<ROWS;y++){
+      for(let x=0;x<COLS;x++){
+        if(Math.random() < 0.22) grid[idx(x,y)] = WALL;
+      }
+    }
+    grid[idx(nest.x,nest.y)] = EMPTY;
+    grid[idx(food.x,food.y)] = EMPTY;
+    resetAll();
+  }
+  function clearWalls(){
+    grid.fill(EMPTY);
+    resetAll();
+  }
+  document.getElementById('randomize').addEventListener('click', randomTerrain);
+  document.getElementById('clearWalls').addEventListener('click', clearWalls);
+
+  // mouse drawing
+  let drawing = false;
+  function cellFromEvent(e){
+    const rect = canvas.getBoundingClientRect();
+    const x = Math.floor((e.clientX - rect.left) / CELL);
+    const y = Math.floor((e.clientY - rect.top) / CELL);
+    return {x,y};
+  }
+  function applyToolAt(x,y){
+    if(!inBounds(x,y)) return;
+    if(mode === 'wall'){
+      if((x===nest.x&&y===nest.y)||(x===food.x&&y===food.y)) return;
+      grid[idx(x,y)] = WALL;
+    } else if(mode === 'erase'){
+      grid[idx(x,y)] = EMPTY;
+    } else if(mode === 'nest'){
+      if(isWall(x,y)) return;
+      nest = {x,y};
+    } else if(mode === 'food'){
+      if(isWall(x,y)) return;
+      food = {x,y};
+    }
+  }
+  canvas.addEventListener('mousedown', e => {
+    drawing = true;
+    const {x,y} = cellFromEvent(e);
+    applyToolAt(x,y);
+    if(mode==='nest'||mode==='food'){ resetAll(); }
+    draw();
+  });
+  window.addEventListener('mouseup', () => drawing = false);
+  canvas.addEventListener('mousemove', e => {
+    if(!drawing) return;
+    const {x,y} = cellFromEvent(e);
+    applyToolAt(x,y);
+    draw();
+  });
+
+  // ---------------- ACO parameters ----------------
+  let ANT_COUNT = 40;
+  let EVAPORATION = 0.04;
+  let ALPHA = 1.0;   // pheromone influence
+  let BETA = 3.0;    // heuristic (distance) influence
+  let STEPS_PER_FRAME = 6;
+
+  function bindSlider(id, valId, transform, setter){
+    const el = document.getElementById(id);
+    const valEl = document.getElementById(valId);
+    el.addEventListener('input', () => {
+      const v = transform(parseFloat(el.value));
+      valEl.textContent = (typeof v === 'number' && !Number.isInteger(v)) ? v.toFixed(2) : v;
+      setter(v);
+    });
+  }
+  bindSlider('antCount','antCountVal', v=>v, v=>{ ANT_COUNT = v; });
+  bindSlider('evap','evapVal', v=>v/100, v=>{ EVAPORATION = v; });
+  bindSlider('alpha','alphaVal', v=>v/10, v=>{ ALPHA = v; });
+  bindSlider('beta','betaVal', v=>v/10, v=>{ BETA = v; });
+  bindSlider('speed','speedVal', v=>v, v=>{ STEPS_PER_FRAME = v; });
+
+  // ---------------- Ants ----------------
+  const MAX_STEPS = COLS * ROWS * 1.5;
+  let ants = [];
+  let generation = 0;
+  let antsHome = 0;
+  let bestPathLen = Infinity;
+  let bestPathEver = null;
+
+  function heuristic(x,y){
+    const d = Math.abs(x-food.x) + Math.abs(y-food.y);
+    return 1 / (1 + d);
+  }
+
+  function spawnAnt(){
+    return {
+      x: nest.x, y: nest.y,
+      path: [idx(nest.x,nest.y)],
+      visited: new Set([idx(nest.x,nest.y)]),
+      steps: 0,
+      done: false, // reached food
+      dead: false, // stuck / maxed out
+    };
+  }
+
+  function newGeneration(){
+    ants = Array.from({length: ANT_COUNT}, spawnAnt);
+    generation++;
+    antsHome = 0;
+    updateStats();
+  }
+
+  const DIRS = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+
+  function stepAnt(ant){
+    if(ant.done || ant.dead) return;
+
+    if(ant.x === food.x && ant.y === food.y){
+      ant.done = true;
+      antsHome++;
+      const len = ant.path.length;
+      const deposit = 60 / len; // shorter path -> stronger deposit
+      for(const cellIdx of ant.path){
+        pher[cellIdx] += deposit;
+      }
+      if(len < bestPathLen){
+        bestPathLen = len;
+        bestPathEver = ant.path.slice();
+      }
+      updateStats();
+      return;
+    }
+
+    // gather candidate neighbors
+    const candidates = [];
+    for(const [dx,dy] of DIRS){
+      const nx = ant.x+dx, ny = ant.y+dy;
+      if(!inBounds(nx,ny) || isWall(nx,ny)) continue;
+      // no diagonal squeezing through wall corners
+      if(dx!==0 && dy!==0){
+        if(isWall(ant.x+dx, ant.y) || isWall(ant.x, ant.y+dy)) continue;
+      }
+      const ci = idx(nx,ny);
+      if(ant.visited.has(ci)) continue;
+      candidates.push({x:nx,y:ny,ci});
+    }
+
+    let pool = candidates;
+    if(pool.length === 0){
+      // dead end: allow revisits (backtrack) rather than killing the ant outright
+      pool = [];
+      for(const [dx,dy] of DIRS){
+        const nx = ant.x+dx, ny = ant.y+dy;
+        if(!inBounds(nx,ny) || isWall(nx,ny)) continue;
+        if(dx!==0 && dy!==0){
+          if(isWall(ant.x+dx, ant.y) || isWall(ant.x, ant.y+dy)) continue;
+        }
+        pool.push({x:nx,y:ny,ci: idx(nx,ny)});
+      }
+      if(pool.length === 0){ ant.dead = true; return; }
+    }
+
+    // roulette-wheel selection weighted by pheromone^alpha * heuristic^beta
+    let total = 0;
+    const weights = pool.map(c => {
+      const w = Math.pow(pher[c.ci], ALPHA) * Math.pow(heuristic(c.x,c.y), BETA);
+      total += w;
+      return w;
+    });
+    let r = Math.random() * total;
+    let chosen = pool[pool.length-1];
+    for(let i=0;i<pool.length;i++){
+      r -= weights[i];
+      if(r <= 0){ chosen = pool[i]; break; }
+    }
+
+    ant.x = chosen.x; ant.y = chosen.y;
+    ant.path.push(chosen.ci);
+    ant.visited.add(chosen.ci);
+    ant.steps++;
+    if(ant.steps > MAX_STEPS) ant.dead = true;
+  }
+
+  function evaporate(){
+    for(let i=0;i<pher.length;i++){
+      pher[i] = Math.max(PHER_MIN, pher[i] * (1 - EVAPORATION));
+    }
+  }
+
+  function simTick(){
+    let allFinished = true;
+    for(const ant of ants){
+      if(!ant.done && !ant.dead){
+        stepAnt(ant);
+        allFinished = false;
+      }
+    }
+    if(allFinished){
+      evaporate();
+      newGeneration();
+    }
+  }
+
+  // ---------------- A* comparison ----------------
+  let astarPath = null;
+  function runAstar(){
+    const start = idx(nest.x,nest.y), goal = idx(food.x,food.y);
+    const open = new Set([start]);
+    const cameFrom = new Map();
+    const gScore = new Float64Array(COLS*ROWS).fill(Infinity);
+    const fScore = new Float64Array(COLS*ROWS).fill(Infinity);
+    gScore[start] = 0;
+    fScore[start] = manhattan(nest.x,nest.y,food.x,food.y);
+
+    function manhattan(x1,y1,x2,y2){ return Math.abs(x1-x2)+Math.abs(y1-y2); }
+
+    while(open.size){
+      let current = null, bestF = Infinity;
+      for(const c of open){ if(fScore[c] < bestF){ bestF = fScore[c]; current = c; } }
+      if(current === goal){
+        const path = [current];
+        while(cameFrom.has(current)){ current = cameFrom.get(current); path.push(current); }
+        path.reverse();
+        return path;
+      }
+      open.delete(current);
+      const cx = current % COLS, cy = Math.floor(current / COLS);
+      for(const [dx,dy] of DIRS){
+        const nx = cx+dx, ny = cy+dy;
+        if(!inBounds(nx,ny) || isWall(nx,ny)) continue;
+        if(dx!==0 && dy!==0){
+          if(isWall(cx+dx, cy) || isWall(cx, cy+dy)) continue;
+        }
+        const ni = idx(nx,ny);
+        const stepCost = (dx!==0 && dy!==0) ? Math.SQRT2 : 1;
+        const tentative = gScore[current] + stepCost;
+        if(tentative < gScore[ni]){
+          cameFrom.set(ni, current);
+          gScore[ni] = tentative;
+          fScore[ni] = tentative + manhattan(nx,ny,food.x,food.y);
+          open.add(ni);
+        }
+      }
+    }
+    return null; // no path
+  }
+  document.getElementById('compareAstar').addEventListener('click', () => {
+    astarPath = runAstar();
+    document.getElementById('statAstar').textContent = astarPath ? (astarPath.length + ' cells') : 'no path';
+    draw();
+  });
+  document.getElementById('clearCompare').addEventListener('click', () => {
+    astarPath = null;
+    document.getElementById('statAstar').textContent = '—';
+    draw();
+  });
+
+  // ---------------- Rendering ----------------
+  function draw(){
+    ctx.fillStyle = '#1c1812';
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+
+    // pheromone heat + walls
+    let maxPher = PHER_MIN;
+    for(let i=0;i<pher.length;i++) if(pher[i] > maxPher) maxPher = pher[i];
+
+    for(let y=0;y<ROWS;y++){
+      for(let x=0;x<COLS;x++){
+        const i = idx(x,y);
+        if(grid[i] === WALL){
+          ctx.fillStyle = '#0b0a07';
+          ctx.fillRect(x*CELL, y*CELL, CELL, CELL);
+        } else {
+          const t = Math.min(1, (pher[i]-PHER_MIN) / (maxPher-PHER_MIN || 1));
+          if(t > 0.02){
+            const alpha = Math.pow(t, 0.6) * 0.85;
+            ctx.fillStyle = `rgba(232,163,61,${alpha.toFixed(3)})`;
+            ctx.fillRect(x*CELL, y*CELL, CELL, CELL);
+          }
+        }
+      }
+    }
+
+    // grid lines (subtle)
+    ctx.strokeStyle = 'rgba(255,255,255,0.03)';
+    ctx.lineWidth = 1;
+    for(let x=0;x<=COLS;x++){
+      ctx.beginPath(); ctx.moveTo(x*CELL,0); ctx.lineTo(x*CELL,canvas.height); ctx.stroke();
+    }
+    for(let y=0;y<=ROWS;y++){
+      ctx.beginPath(); ctx.moveTo(0,y*CELL); ctx.lineTo(canvas.width,y*CELL); ctx.stroke();
+    }
+
+    // A* comparison path
+    if(astarPath){
+      ctx.strokeStyle = '#6fb3d8';
+      ctx.lineWidth = Math.max(2, CELL*0.18);
+      ctx.beginPath();
+      astarPath.forEach((ci, n) => {
+        const cx = (ci % COLS + 0.5) * CELL, cy = (Math.floor(ci/COLS)+0.5) * CELL;
+        if(n===0) ctx.moveTo(cx,cy); else ctx.lineTo(cx,cy);
+      });
+      ctx.stroke();
+    }
+
+    // best ACO path ever found
+    if(bestPathEver){
+      ctx.strokeStyle = 'rgba(232,163,61,0.9)';
+      ctx.lineWidth = Math.max(2, CELL*0.14);
+      ctx.beginPath();
+      bestPathEver.forEach((ci, n) => {
+        const cx = (ci % COLS + 0.5) * CELL, cy = (Math.floor(ci/COLS)+0.5) * CELL;
+        if(n===0) ctx.moveTo(cx,cy); else ctx.lineTo(cx,cy);
+      });
+      ctx.stroke();
+    }
+
+    // nest
+    drawMarker(nest.x, nest.y, '#c1443c');
+    // food
+    drawMarker(food.x, food.y, '#7ea86b');
+
+    // ants
+    ctx.fillStyle = '#e8dfc9';
+    for(const ant of ants){
+      if(ant.dead) continue;
+      const cx = (ant.x+0.5)*CELL, cy = (ant.y+0.5)*CELL;
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.max(1.5, CELL*0.16), 0, Math.PI*2);
+      ctx.fill();
+    }
+  }
+
+  function drawMarker(x,y,color){
+    const cx = (x+0.5)*CELL, cy = (y+0.5)*CELL;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(cx, cy, CELL*0.38, 0, Math.PI*2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.4)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
+  function updateStats(){
+    document.getElementById('statGen').textContent = generation;
+    document.getElementById('statHome').textContent = `${antsHome} / ${ants.length}`;
+    document.getElementById('statBest').textContent = bestPathEver ? (bestPathLen + ' cells') : '—';
+  }
+
+  function resetAll(){
+    resetPheromones();
+    bestPathLen = Infinity;
+    bestPathEver = null;
+    generation = 0;
+    astarPath = null;
+    document.getElementById('statAstar').textContent = '—';
+    newGeneration();
+    draw();
+  }
+  document.getElementById('resetSim').addEventListener('click', resetAll);
+
+  // ---------------- Main loop ----------------
+  let running = false;
+  let rafId = null;
+  const playBtn = document.getElementById('playPause');
+  playBtn.addEventListener('click', () => {
+    running = !running;
+    playBtn.textContent = running ? '⏸ Pause Colony' : '▶ Start Colony';
+    if(running) loop();
+  });
+
+  function loop(){
+    if(!running) return;
+    for(let i=0;i<STEPS_PER_FRAME;i++) simTick();
+    draw();
+    rafId = requestAnimationFrame(loop);
+  }
+
+  window.addEventListener('resize', fitCanvas);
+  fitCanvas();
+  newGeneration();
+  draw();
+})();
+</script>
+</body>
+</html>
